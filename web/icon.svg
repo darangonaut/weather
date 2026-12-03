@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="s" x1="0" y1="0" x2=".35" y2="1">
+      <stop offset="0" stop-color="#2f7fd6"/>
+      <stop offset="1" stop-color="#9fd0ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#s)"/>
+  <!-- mrak ako bublina komiksu: počasie, ktoré hovorí -->
+  <path fill="#fff" d="M150 330h214a66 66 0 0 0 8-131.5A96 96 0 0 0 186 186a72 72 0 0 0-36 144Z"/>
+  <path fill="#fff" d="M196 322l-34 70 84-62Z"/>
+  <circle cx="214" cy="262" r="14" fill="#2f7fd6"/>
+  <circle cx="262" cy="262" r="14" fill="#2f7fd6"/>
+  <circle cx="310" cy="262" r="14" fill="#2f7fd6"/>
+</svg>

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Weather AI — počasie s charakterom</title>
+    <meta name="description" content="Počasie pre tvoje miesto a k nemu komentár od cynika, konšpirátora, trénera alebo optimistu. Aj s radou, čo si obliecť.">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/icon-192x192.png">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#5d6d7a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="preload" href="/fonts/bricolage-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/fonts/hanken-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/app.css?v=1">
+    <script type="module" src="/app.js?v=1"></script>
+</head>
+<body>
+<div class="shell">
+    <!-- Obloha: farba podľa skutočného počasia a dennej doby -->
+    <section class="sky" data-sky="cloudy" data-night="0" aria-live="polite">
+        <div class="sky-bar">
+            <button type="button" class="place-btn" data-action="place" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11A6.5 6.5 0 0 1 18.5 10c0 5.4-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.3"/></svg>
+                <span data-place></span>
+            </button>
+            <span class="brand" data-brand>Weather&nbsp;AI</span>
+            <div class="sky-actions" hidden>
+                <button type="button" class="icon-btn" data-action="share" data-t-label="share">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>
+                </button>
+                <button type="button" class="icon-btn" data-action="refresh" data-t-label="refresh">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Úvod (bez známej polohy) -->
+        <div class="intro" data-view="intro" hidden>
+            <h1 data-t="hero"></h1>
+            <p class="intro-desc" data-t="hero_desc"></p>
+            <button type="button" class="cta" data-action="locate">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>
+                <span data-t="cta"></span>
+            </button>
+        </div>
+
+        <!-- Načítavanie / chyba -->
+        <div class="status" data-view="status" hidden>
+            <p class="status-text" data-status></p>
+            <button type="button" class="cta cta-small" data-action="retry" hidden><span data-t="retry"></span></button>
+        </div>
+
+        <!-- Aktuálne počasie -->
+        <div class="now" data-view="now" hidden>
+            <div class="temp"><span data-temp></span><span class="deg">°</span></div>
+            <p class="cond"><span data-cond></span> <span class="feels" data-feels></span></p>
+            <figure class="day-curve" aria-hidden="true">
+                <svg data-curve preserveAspectRatio="none"></svg>
+                <span class="now-dot"></span>
+                <div class="curve-labels" data-curve-labels></div>
+            </figure>
+        </div>
+
+        <!-- Výber miesta -->
+        <form class="place-form" data-view="place" hidden>
+            <label class="sr-only" for="city" data-t="city_ph"></label>
+            <p class="place-or" data-t="or_city"></p>
+            <div class="place-row">
+                <input id="city" name="city" type="search" autocomplete="off" enterkeyhint="search" data-t-ph="city_ph">
+                <button type="submit" class="cta cta-small"><span data-t="search"></span></button>
+            </div>
+            <p class="place-msg" data-place-msg hidden></p>
+            <ul class="place-results" data-results></ul>
+            <button type="button" class="link-btn" data-action="locate" data-gps-link hidden><span data-t="my_location"></span></button>
+        </form>
+    </section>
+
+    <main class="below" data-view="main" hidden>
+        <div class="tabs" role="tablist" data-tabs></div>
+
+        <article class="card" data-card data-persona="cynic" role="tabpanel" aria-live="polite">
+            <header class="card-head">
+                <span class="card-kicker" data-card-kicker></span>
+                <span class="card-mark" data-card-mark aria-hidden="true"></span>
+            </header>
+            <blockquote class="card-text" data-card-text></blockquote>
+            <div class="card-outfit" data-card-outfit hidden>
+                <span class="outfit-label" data-t="outfit"></span>
+                <p data-outfit></p>
+            </div>
+            <button type="button" class="link-btn card-retry" data-action="retry-ai" hidden><span data-t="retry"></span></button>
+        </article>
+
+        <dl class="facts" data-facts></dl>
+
+        <footer class="foot">
+            <div class="langs" data-langs></div>
+            <details class="install">
+                <summary data-t="install"></summary>
+                <p data-t="install_ios"></p>
+                <p data-t="install_android"></p>
+            </details>
+            <p class="updated" data-updated></p>
+        </footer>
+    </main>
+</div>
+</body>
+</html>

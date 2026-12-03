@@ -1,97 +1,118 @@
 <?php
-// POST /api/commentary  body: {weatherData, lang}  → {commentaries: {persona: {text, outfit}}}
-// Náhrada za src/app/api/commentary/route.ts + lib/gemini.ts. Gemini 2.5 Flash cez REST.
+// POST /api/commentary  {lang, w:{temp,feels,humidity,wind,code,isDay,parts:[ráno,obed,večer],days:[{max,min,code}×2]}}
+// → {commentaries: {cynic|theory|coach|optimist: {text, outfit}}}
+// Klient posiela len čísla a WMO kódy; popisy počasia a celý prompt skladá server.
 
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
 
-// Persona inštrukcie (port z lib/gemini.ts).
-$personas = [
-    'cynic' => 'Si extrémne sarkastický cynik. Tvoj tón je drsný a vtipne urážlivý.',
-    'theory' => 'Si paranoidný konšpiračný teoretik. Veríš na HAARP a chemtrails.',
-    'coach' => 'Si agresívny fitness tréner. Žiadne výhovorky, len motivácia krikom.',
-    'optimist' => 'Si neznesiteľne pozitívny človek. V každom počasí vidíš dar.',
-];
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+    fail(405, 'Použi POST');
+}
 
 $body = json_decode(file_get_contents('php://input') ?: '', true);
-$w = $body['weatherData'] ?? null;
-$lang = $body['lang'] ?? 'sk';
+$w = is_array($body['w'] ?? null) ? $body['w'] : null;
+$lang = in_array($body['lang'] ?? '', array_keys(LANG_NAMES), true) ? $body['lang'] : 'en';
 
-if (!is_array($w)) {
-    http_response_code(400);
-    echo json_encode(['error' => 'Chýbajú dáta o počasí'], JSON_UNESCAPED_UNICODE);
-    exit;
+if ($w === null || !is_numeric($w['temp'] ?? null) || !is_numeric($w['code'] ?? null)) {
+    fail(400, 'Chýbajú dáta o počasí');
 }
 
 $key = gemini_key();
 if (!$key) {
-    http_response_code(500);
-    echo json_encode(['error' => 'Chýba GEMINI_API_KEY'], JSON_UNESCAPED_UNICODE);
-    exit;
+    fail(500, 'Chýba GEMINI_API_KEY');
 }
 
-$timelineStr = '';
-foreach ($w['timeline'] ?? [] as $t) {
-    $timelineStr .= ($timelineStr ? ', ' : '') . ($t['label'] ?? '') . ': ' . ($t['temperature'] ?? '') . '°C';
-}
-$tom = $w['tomorrow'] ?? [];
-$aft = $w['afterTomorrow'] ?? [];
+$n = fn ($v) => is_numeric($v) ? (string) round((float) $v) : '?';
+$parts = array_values(array_pad(is_array($w['parts'] ?? null) ? $w['parts'] : [], 3, null));
+$days = array_values(array_pad(is_array($w['days'] ?? null) ? $w['days'] : [], 2, []));
+$day = fn ($d) => is_array($d)
+    ? weather_description((int) ($d['code'] ?? 3)) . ', ' . $n($d['min'] ?? null) . ' až ' . $n($d['max'] ?? null) . ' °C'
+    : '?';
+
+$now = weather_description((int) $w['code']) . ', ' . $n($w['temp']) . ' °C (pocitovo ' . $n($w['feels'] ?? null)
+    . ' °C), vlhkosť ' . $n($w['humidity'] ?? null) . ' %, vietor ' . $n($w['wind'] ?? null) . ' km/h, '
+    . (!empty($w['isDay']) ? 'je deň' : 'je noc');
+$langName = LANG_NAMES[$lang];
 
 $prompt = <<<PROMPT
-    Vži sa do štyroch osobností a napíš vtipný komentár k počasiu a stručnú radu, čo si obliecť (outfit).
-    Dôležité: Komentár by mal brať do úvahy nielen aktuálne počasie, ale aj trend na najbližšie dni (či sa ochladí, oteplí alebo začne pršať).
+    Napíš štyri krátke komentáre k dnešnému počasiu, každý z pohľadu inej postavy, a ku každému jednu radu, čo si obliecť.
+    Ber do úvahy aj priebeh dňa a trend na ďalšie dva dni (ochladí sa, oteplí, začne pršať…).
 
-    JAZYK: "{$lang}"
-    KONTEXT:
-    Dnešný priebeh: {$timelineStr}.
-    Aktuálne: {$w['description']}, {$w['temperature']}°C (pocitovo {$w['apparentTemperature']}°C), vlhkosť {$w['humidity']}%, vietor {$w['windSpeed']} km/h.
-    Zajtra: {$tom['description']}, {$tom['minTemp']}°C až {$tom['maxTemp']}°C.
-    Pozajtra: {$aft['description']}, {$aft['minTemp']}°C až {$aft['maxTemp']}°C.
+    JAZYK VÝSTUPU: {$langName}. Píš prirodzene v tomto jazyku, nie ako preklad.
 
-    OSOBNOSTI:
-    1. cynic: {$personas['cynic']}
-    2. theory: {$personas['theory']}
-    3. coach: {$personas['coach']}
-    4. optimist: {$personas['optimist']}
+    POČASIE:
+    - Teraz: {$now}.
+    - Dnes ráno {$n($parts[0])} °C, na obed {$n($parts[1])} °C, večer {$n($parts[2])} °C.
+    - Zajtra: {$day($days[0])}.
+    - Pozajtra: {$day($days[1])}.
 
-    STRIKTNÉ PRAVIDLO:
-    - Vráť LEN čistý JSON bez markdown značiek.
-    - Formát: {
-        "cynic": {"text": "...", "outfit": "..."},
-        "theory": {"text": "...", "outfit": "..."},
-        "coach": {"text": "...", "outfit": "..."},
-        "optimist": {"text": "...", "outfit": "..."}
-      }
-    - "text" má byť vtipný komentár (3-5 viet).
-    - "outfit" má byť stručná rada čo na seba (1 veta).
+    POSTAVY:
+    - cynic: {$GLOBALS['PERSONAS']['cynic']}
+    - theory: {$GLOBALS['PERSONAS']['theory']}
+    - coach: {$GLOBALS['PERSONAS']['coach']}
+    - optimist: {$GLOBALS['PERSONAS']['optimist']}
+
+    PRAVIDLÁ:
+    - "text": vtipný komentár, 2 až 4 vety, konkrétne o tomto počasí (spomeň aspoň jedno číslo).
+    - "outfit": jedna krátka veta, čo si obliecť, hlasom tej istej postavy.
+    - Vráť len čistý JSON bez markdownu v tvare:
+      {"cynic":{"text":"…","outfit":"…"},"theory":{"text":"…","outfit":"…"},"coach":{"text":"…","outfit":"…"},"optimist":{"text":"…","outfit":"…"}}
     PROMPT;
 
-$endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' . rawurlencode($key);
-
+// gemini-2.5-flash pri responseMimeType=json občas vracia 503 → holý request, JSON vystrihneme sami.
+// Pri chybe skúsime ľahší model.
 $err = null;
-// Pozn.: gemini-2.5-flash vracia 503 "high demand" pri responseMimeType=application/json
-// (a obzvlášť v kombinácii s thinkingBudget=0). Posielame preto holý request ako pôvodná
-// node verzia a JSON si vystrihneme z markdownu nižšie.
-$resp = http_post_json($endpoint, [
-    'contents' => [['parts' => [['text' => $prompt]]]],
-], $err);
-
-if ($resp === null) {
-    http_response_code(500);
-    echo json_encode(['error' => $err ?: 'AI error'], JSON_UNESCAPED_UNICODE);
-    exit;
+$commentaries = null;
+// Spolu najviac 18 + 14 s, pod limitom poolu (request_terminate_timeout 35 s).
+foreach (['gemini-2.5-flash' => 18, 'gemini-2.5-flash-lite' => 14] as $model => $timeout) {
+    $resp = http_post_json(
+        "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . rawurlencode($key),
+        ['contents' => [['parts' => [['text' => $prompt]]]]],
+        $err,
+        $timeout,
+    );
+    $commentaries = parse_commentaries($resp['candidates'][0]['content']['parts'][0]['text'] ?? '');
+    if ($commentaries !== null) {
+        break;
+    }
+    $err ??= 'AI vrátilo neplatný formát';
 }
 
-$text = $resp['candidates'][0]['content']['parts'][0]['text'] ?? '';
-$text = trim(str_replace(['```json', '```'], '', $text));
-$commentaries = json_decode($text, true);
-
-if (!is_array($commentaries)) {
-    http_response_code(500);
-    echo json_encode(['error' => 'AI vrátilo neplatný formát dát.'], JSON_UNESCAPED_UNICODE);
-    exit;
+if ($commentaries === null) {
+    error_log('weather commentary: ' . $err);
+    fail(502, 'Komentár sa nepodarilo vytvoriť');
 }
 
 echo json_encode(['commentaries' => $commentaries], JSON_UNESCAPED_UNICODE);
+
+/** Vytiahne JSON z odpovede modelu a overí, že má všetky 4 postavy s textom a outfitom. */
+function parse_commentaries(string $text): ?array
+{
+    $start = strpos($text, '{');
+    $end = strrpos($text, '}');
+    if ($start === false || $end === false) {
+        return null;
+    }
+    $data = json_decode(substr($text, $start, $end - $start + 1), true);
+    $out = [];
+    foreach (array_keys($GLOBALS['PERSONAS']) as $p) {
+        $comment = trim((string) ($data[$p]['text'] ?? ''));
+        $outfit = trim((string) ($data[$p]['outfit'] ?? ''));
+        if ($comment === '' || $outfit === '') {
+            return null;
+        }
+        $out[$p] = ['text' => $comment, 'outfit' => $outfit];
+    }
+    return $out;
+}
+
+function fail(int $code, string $msg): never
+{
+    http_response_code($code);
+    echo json_encode(['error' => $msg], JSON_UNESCAPED_UNICODE);
+    exit;
+}

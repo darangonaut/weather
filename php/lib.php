@@ -1,36 +1,31 @@
 <?php
-// Spoločné utility pre weather PHP endpointy (náhrada za Next.js API routes).
+// Spoločné veci pre /api/commentary.
 
 declare(strict_types=1);
 
-/** Jednoduchý GET → dekódovaný JSON cez cURL. Vráti null pri chybe. */
-function http_get_json(string $url, array $headers = []): ?array
-{
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 8,
-        CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_HTTPHEADER => $headers,
-        CURLOPT_FOLLOWLOCATION => true,
-    ]);
-    $body = curl_exec($ch);
-    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-    if ($body === false || $code < 200 || $code >= 300) {
-        return null;
-    }
-    $data = json_decode($body, true);
-    return is_array($data) ? $data : null;
-}
+const LANG_NAMES = [
+    'sk' => 'slovenčina',
+    'cs' => 'čeština',
+    'en' => 'angličtina',
+    'de' => 'nemčina',
+    'es' => 'španielčina',
+    'fr' => 'francúzština',
+];
 
-/** POST JSON telo → dekódovaná JSON odpoveď. $err naplní chybovú hlášku. */
-function http_post_json(string $url, array $payload, ?string &$err = null): ?array
+$PERSONAS = [
+    'cynic' => 'Extrémne sarkastický cynik. Drsný, vtipne urážlivý, nič ho neteší, počasie berie ako osobnú urážku.',
+    'theory' => 'Paranoidný konšpiračný teoretik. Za každým mrakom vidí HAARP, chemtrails a tajné vládne pokusy.',
+    'coach' => 'Agresívny fitness tréner. Žiadne výhovorky, krátke vety, motivácia krikom, každé počasie je tréning.',
+    'optimist' => 'Neznesiteľne pozitívny optimista. V každom počasí vidí dar a príležitosť, až to bolí.',
+];
+
+/** POST JSON → dekódovaná JSON odpoveď. $err naplní chybovú hlášku. */
+function http_post_json(string $url, array $payload, ?string &$err = null, int $timeout = 18): ?array
 {
     $ch = curl_init($url);
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 25,
+        CURLOPT_TIMEOUT => $timeout,
         CURLOPT_CONNECTTIMEOUT => 5,
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
@@ -38,7 +33,6 @@ function http_post_json(string $url, array $payload, ?string &$err = null): ?arr
     ]);
     $body = curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
     if ($body === false) {
         $err = 'Network error';
         return null;
@@ -51,7 +45,7 @@ function http_post_json(string $url, array $payload, ?string &$err = null): ?arr
     return is_array($data) ? $data : null;
 }
 
-/** GEMINI_API_KEY z env premennej alebo z /etc/weather/env (rovnaký zdroj ako node verzia). */
+/** GEMINI_API_KEY z env premennej alebo z /etc/weather/env. */
 function gemini_key(): ?string
 {
     $k = getenv('GEMINI_API_KEY');
@@ -66,17 +60,27 @@ function gemini_key(): ?string
     return null;
 }
 
-/** Lokalizovaný popis weather kódu (port z lib/weather.ts). */
-function weather_description(int $code, string $lang = 'sk'): string
+/** Slovenský popis WMO kódu pre prompt (model píše v cieľovom jazyku sám). */
+function weather_description(int $code): string
 {
-    static $t = [
-        'sk' => [0 => 'Jasno', 1 => 'Prevažne jasno', 2 => 'Polooblačno', 3 => 'Zamračené', 45 => 'Hmla', 61 => 'Slabý dážď', 95 => 'Búrka'],
-        'cs' => [0 => 'Jasno', 1 => 'Převážně jasno', 2 => 'Polojasno', 3 => 'Zataženo', 45 => 'Mlha', 61 => 'Slabý déšť', 95 => 'Bouřka'],
-        'en' => [0 => 'Clear sky', 1 => 'Mainly clear', 2 => 'Partly cloudy', 3 => 'Overcast', 45 => 'Fog', 61 => 'Slight rain', 95 => 'Thunderstorm'],
-        'de' => [0 => 'Klarer Himmel', 1 => 'Überwiegend klar', 2 => 'Teilweise bewölkt', 3 => 'Bedeckt', 45 => 'Nebel', 61 => 'Leichter Regen', 95 => 'Gewitter'],
-        'es' => [0 => 'Cielo despejado', 1 => 'Mayormente despejado', 2 => 'Parcialmente nublado', 3 => 'Nublado', 45 => 'Niebla', 61 => 'Lluvia ligera', 95 => 'Tormenta'],
-        'fr' => [0 => 'Ciel dégagé', 1 => 'Principalement dégagé', 2 => 'Partiellement nuageux', 3 => 'Couvert', 45 => 'Brouillard', 61 => 'Pluie légère', 95 => 'Orage'],
-    ];
-    $l = $t[$lang] ?? $t['en'];
-    return $l[$code] ?? ($t['en'][$code] ?? 'Unknown');
+    return match (true) {
+        $code === 0 => 'jasno',
+        $code === 1 => 'prevažne jasno',
+        $code === 2 => 'polooblačno',
+        $code === 3 => 'zamračené',
+        $code === 45, $code === 48 => 'hmla',
+        $code >= 51 && $code <= 55 => 'mrholenie',
+        in_array($code, [56, 57, 66, 67], true) => 'mrznúci dážď',
+        $code === 61 => 'slabý dážď',
+        $code === 63 => 'dážď',
+        $code === 65 => 'silný dážď',
+        $code === 71 => 'slabé sneženie',
+        $code === 73, $code === 77 => 'sneženie',
+        $code === 75 => 'husté sneženie',
+        $code >= 80 && $code <= 82 => 'prehánky',
+        $code === 85, $code === 86 => 'snehové prehánky',
+        $code === 95 => 'búrka',
+        $code === 96, $code === 99 => 'búrka s krupobitím',
+        default => 'zamračené',
+    };
 }

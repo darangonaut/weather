@@ -1,43 +1,67 @@
-# 🌦️ Weather AI – Počasie s (pochybným) charakterom
+# Weather AI
 
-**Prečo by mala byť predpoveď počasia nudná?** 
-Zastavili sme sa v roku 2026 a zistili sme, že suché čísla nikoho nebavia. Tak sme zobrali najnovšiu **Gemmu 3 27B** a dali sme jej za úlohu komentovať to, čo sa deje vonku. Výsledok? Aplikácia, ktorá ti povie pravdu, aj keď bolí.
+Počasie pre tvoje miesto a k nemu komentár od jednej zo štyroch postáv. Beží na
+<https://weather.markuska.cz>.
 
-✨ **[Vyskúšaj naživo tu!](https://weather-alpha-woad.vercel.app/)**
+- **Cynik** píše dennú recenziu s jednou hviezdičkou.
+- **Konšpirátor** zakladá tajný spis.
+- **Tréner** vylepí plagát.
+- **Optimista** pošle pohľadnicu.
 
----
+Každá postava pridá aj radu, čo si obliecť.
 
-## 🎭 Spoznaj svoje Weather Persony
+## Čo vie
 
-V spodnom menu si môžeš prepínať medzi štyrmi "expertmi", ktorí vidia svet (a oblaky) úplne inak:
+- **Obloha podľa počasia:** farba hornej časti sa mení podľa skutočného počasia (jasno,
+  oblačno, hmla, dážď, sneh, búrka) a podľa toho, či je deň alebo noc.
+- **Priebeh dňa:** krivka teplôt za celý dnešok s bodom „teraz“. Pod ňou je vietor, vlhkosť
+  a predpoveď na zajtra a pozajtra.
+- **Poloha:** z GPS (názov miesta cez Nominatim) alebo vyhľadaním mesta (geocoding
+  Open-Meteo). Ak sa človek presunie o viac ako 5 km, počasie sa obnoví.
+- **6 jazykov:** sk, cs, en, de, es, fr. Jazyk sa berie z `?lang=`, z prehliadača alebo
+  z prepínača dole. Gemini píše komentár priamo v zvolenom jazyku.
+- **Zdieľanie:** obrázok 1080×1350 s počasím a komentárom sa nakreslí na canvas
+  a pošle cez systémové zdieľanie (na desktope sa stiahne).
+- **PWA:** dá sa nainštalovať a funguje offline. Posledné počasie a komentáre sú
+  v localStorage 30 minút.
 
-*   **🖕 Cynik:** Neznáša rána, neznáša ľudí a tvoje plány na víkend sú mu ukradnuté. Priprav sa na poriadnu dávku čierneho humoru.
-*   **🛸 Konšpirátor:** HAARP, chemtrails a vládne experimenty. Ten dážď nie je voda, je to snaha o ovládnutie tvojej mysle! (Alobalovú čiapku si dokúp sám).
-*   **💪 Tréner:** Žiadne výhovorky! Prší? Ideálny čas na angličáky v blate. Mrzne? Buduješ si charakter, ty padavka!
-*   **🌈 Optimista:** *Toxicky* pozitívny človek. Aj keď vonku padajú traktory, on v tom vidí príležitosť na tancovanie v kalužiach a "osvieženie duše".
+## Ako je to postavené
 
----
+| Časť | Čo robí |
+|---|---|
+| `web/` | statická stránka bez frameworku a bez buildu (`index.html`, `app.js`, `i18n.js`, `app.css`, `sw.js`) |
+| Open-Meteo, Nominatim | počasie a názov miesta, volá ich priamo prehliadač |
+| `php/commentary.php` | `POST /api/commentary`: z čísel a WMO kódov poskladá prompt a zavolá Gemini (`gemini-2.5-flash`, pri chybe `gemini-2.5-flash-lite`) |
 
-## 🛠️ Čo je pod kapotou? (Pre zvedavcov)
+Klient posiela na server len čísla a kódy počasia, nie texty, takže prompt sa nedá podvrhnúť.
+Kľúč `GEMINI_API_KEY` je na serveri v `/etc/weather/env`.
 
-Žiadny over-engineering, len čistý a pragmatický kód:
+Písma (self-hosted v `web/fonts/`): Bricolage Grotesque a Hanken Grotesk pre rozhranie,
+pre postavy Instrument Serif, Courier Prime, Anton a Caveat. Prehliadač stiahne písmo
+postavy, až keď ju človek otvorí.
 
-*   **Next.js 16:** Srdce a pľúca aplikácie.
-*   **Gemini 2.5 Flash (via Google AI Studio):** Mozog, ktorý generuje tie šialené hlášky.
-*   **Open-Meteo API:** Odkiaľ ťaháme tie reálne dáta (keď ich AI práve nefalšuje).
-*   **Tailwind CSS:** Aby tie Bento boxy vyzerali luxusne aj na tvojom MacBooku.
-*   **PWA:** Nainštaluj si to na plochu a tvár sa, že je to natívna appka.
+## Lokálne
 
----
+```bash
+cd web && php -S 127.0.0.1:8791 ../bin/dev-router.php
+```
 
-## 🚀 Ako si to rozbehať u seba?
+Bez kľúča `GEMINI_API_KEY` komentár vráti chybu, zvyšok stránky funguje.
 
-1.  Klonuj toto repo.
-2.  Vytvor si `.env.local` a vlož tam svoj `GEMINI_API_KEY`.
-3.  `npm install`
-4.  `npm run dev`
-5.  Priprav sa na to, že ti appka vynadá do "bledých tvárí".
+## Nasadenie
 
----
+```bash
+./deploy.sh   # HOST a KEY z .deploy.env
+```
 
-**Postavené s láskou, kávou a miernym odporom k rannému vstávaniu. ☕️💻**
+Na serveri:
+
+- `/var/www/weather/site` je statika (nginx root).
+- `/var/www/weather/api` je PHP (pool `weather`, ondemand, v pokoji nezaberá RAM).
+- nginx vhost je v [deploy/nginx-weather.markuska.cz.conf](deploy/nginx-weather.markuska.cz.conf).
+
+## História
+
+Pôvodne Next.js 16 + React (~1 MB JavaScriptu). Najprv bežal ako node server, potom ako
+statický export s PHP endpointmi. V decembri 2026 bol prepísaný na vanilla JS s novým
+dizajnom; stránka má teraz ~30 KB JavaScriptu.

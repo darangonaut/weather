@@ -1,41 +1,34 @@
 #!/usr/bin/env bash
-# Nasadenie weather.markuska.cz na markuska VM.
-# Weather je STATIC export + PHP endpointy — NIKDY nebuilduj na serveri (1GB RAM).
-# Build beží lokálne, na server sa rsyncne len `out/` (statika) a `php/` (API endpointy).
-# Jednorazový setup (fpm pool weather, nginx vhost, certbot) je už hotový; node weather.service je disabled.
-# Použitie: ./deploy.sh — server a kľúč berie z .deploy.env (nie je v gite), napr.:
+# Nasadenie weather.markuska.cz. Nič sa nebuilduje: web/ je hotová statika, php/ je endpoint pre Gemini.
+#   web/ → /var/www/weather/site   (nginx root)
+#   php/ → /var/www/weather/api    (php-fpm pool „weather“, /api/commentary)
+# Server a kľúč berie z .deploy.env (nie je v gite), napr.:
 #   HOST=user@server
 #   KEY=~/.ssh/kluc
 set -euo pipefail
-
 cd "$(dirname "$0")"
 
 [ -f .deploy.env ] && source .deploy.env
 : "${HOST:?Chýba HOST — nastav ho v .deploy.env}"
 : "${KEY:?Chýba KEY — nastav ho v .deploy.env}"
-BASE="/var/www/weather"
+BASE=/var/www/weather
+SSH=(ssh -i "$KEY" "$HOST")
 
-echo "→ static build lokálne (next build → out/)"
-npm run build
+for f in web/*.js; do node --check "$f"; done
+for f in php/*.php; do php -l "$f" >/dev/null; done
 
-if [ ! -f out/index.html ]; then
-  echo "✗ out/index.html chýba — build zlyhal alebo output:'export' nie je v next.config" >&2
-  exit 1
-fi
+echo "→ rsync na server"
+rsync -az --delete -e "ssh -i $KEY" web/ "$HOST:/tmp/weather-site/"
+rsync -az --delete -e "ssh -i $KEY" php/ "$HOST:/tmp/weather-api/"
 
-echo "→ rsync out/ + php/ na server (/tmp)"
-rsync -az --delete -e "ssh -i ${KEY}" out/ "${HOST}:/tmp/weather-out/"
-rsync -az --delete -e "ssh -i ${KEY}" php/ "${HOST}:/tmp/weather-api/"
-
-echo "→ nasadenie na ${BASE} (sudo move + ownership + perms)"
-ssh -i "${KEY}" "${HOST}" "
-  set -e
-  sudo rsync -a --delete /tmp/weather-out/ ${BASE}/out/
-  sudo rsync -a --delete /tmp/weather-api/ ${BASE}/api/
-  sudo chown -R weather:weather ${BASE}/out ${BASE}/api
-  sudo find ${BASE}/out -type d -exec chmod 755 {} \;
-  sudo find ${BASE}/out -type f -exec chmod 644 {} \;
-  sudo chmod 755 ${BASE}/api && sudo chmod 644 ${BASE}/api/*.php
-  rm -rf /tmp/weather-out /tmp/weather-api
+echo "→ nasadenie do $BASE"
+"${SSH[@]}" "set -e
+  sudo mkdir -p $BASE/site $BASE/api
+  sudo rsync -a --delete --chown=weather:weather --chmod=D755,F644 /tmp/weather-site/ $BASE/site/
+  sudo rsync -a --delete --chown=weather:weather --chmod=D755,F644 /tmp/weather-api/ $BASE/api/
+  rm -rf /tmp/weather-site /tmp/weather-api
 "
-echo "✓ Hotovo: https://weather.markuska.cz"
+
+code=$(curl -s -o /dev/null -w '%{http_code}' https://weather.markuska.cz/)
+echo "✓ https://weather.markuska.cz → $code"
+[ "$code" = 200 ]
