@@ -20,7 +20,7 @@ $PERSONAS = [
 ];
 
 /** POST JSON → dekódovaná JSON odpoveď. $err naplní chybovú hlášku. */
-function http_post_json(string $url, array $payload, ?string &$err = null, int $timeout = 18): ?array
+function http_post_json(string $url, array $payload, ?string &$err = null, int $timeout = 18, array $headers = []): ?array
 {
     $ch = curl_init($url);
     curl_setopt_array($ch, [
@@ -29,7 +29,7 @@ function http_post_json(string $url, array $payload, ?string &$err = null, int $
         CURLOPT_CONNECTTIMEOUT => 5,
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', ...$headers],
     ]);
     $body = curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);

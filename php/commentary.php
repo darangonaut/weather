@@ -6,11 +6,22 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 
+const CACHE_TTL = 45 * 60;
+const GEMINI_PER_MINUTE = 20;
+
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     fail(405, 'Použi POST');
+}
+
+// Volať smie len naša stránka. Bez tejto kontroly by hocijaká cudzia stránka
+// mohla nechať prehliadače svojich návštevníkov míňať náš Gemini kredit.
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+if ($origin !== 'https://weather.markuska.cz'
+    || !str_starts_with(strtolower($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json')) {
+    fail(403, 'Nepovolený pôvod požiadavky');
 }
 
 $body = json_decode(file_get_contents('php://input') ?: '', true);
@@ -63,6 +74,19 @@ $prompt = <<<PROMPT
       {"cynic":{"text":"…","outfit":"…"},"theory":{"text":"…","outfit":"…"},"coach":{"text":"…","outfit":"…"},"optimist":{"text":"…","outfit":"…"}}
     PROMPT;
 
+// Rovnaké počasie (zaokrúhlené čísla) → rovnaký prompt → odpoveď z cache.
+$cacheDir = sys_get_temp_dir() . '/weather-commentary';
+@mkdir($cacheDir, 0700);
+$cacheFile = $cacheDir . '/' . md5($prompt) . '.json';
+if (is_file($cacheFile) && filemtime($cacheFile) > time() - CACHE_TTL) {
+    readfile($cacheFile);
+    exit;
+}
+
+if (!gemini_budget($cacheDir)) {
+    fail(429, 'Priveľa požiadaviek, skús o chvíľu');
+}
+
 // gemini-2.5-flash pri responseMimeType=json občas vracia 503 → holý request, JSON vystrihneme sami.
 // Pri chybe skúsime ľahší model.
 $err = null;
@@ -70,10 +94,11 @@ $commentaries = null;
 // Spolu najviac 18 + 14 s, pod limitom poolu (request_terminate_timeout 35 s).
 foreach (['gemini-2.5-flash' => 18, 'gemini-2.5-flash-lite' => 14] as $model => $timeout) {
     $resp = http_post_json(
-        "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . rawurlencode($key),
+        "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent",
         ['contents' => [['parts' => [['text' => $prompt]]]]],
         $err,
         $timeout,
+        ['x-goog-api-key: ' . $key],
     );
     $commentaries = parse_commentaries($resp['candidates'][0]['content']['parts'][0]['text'] ?? '');
     if ($commentaries !== null) {
@@ -87,7 +112,37 @@ if ($commentaries === null) {
     fail(502, 'Komentár sa nepodarilo vytvoriť');
 }
 
-echo json_encode(['commentaries' => $commentaries], JSON_UNESCAPED_UNICODE);
+$json = json_encode(['commentaries' => $commentaries], JSON_UNESCAPED_UNICODE);
+@file_put_contents($cacheFile, $json, LOCK_EX);
+echo $json;
+
+/**
+ * Spoločný strop volaní Gemini za minútu pre celý server (súbor s počítadlom).
+ * Ochrana pred tým, kto by endpoint volal v slučke.
+ */
+function gemini_budget(string $dir): bool
+{
+    $fh = @fopen($dir . '/budget', 'c+');
+    if (!$fh) {
+        return true;
+    }
+    flock($fh, LOCK_EX);
+    [$minute, $count] = array_map('intval', explode(':', (string) stream_get_contents($fh)) + [0, 0]);
+    $now = intdiv(time(), 60);
+    if ($minute !== $now) {
+        [$minute, $count] = [$now, 0];
+    }
+    $ok = $count < GEMINI_PER_MINUTE;
+    if ($ok) {
+        $count++;
+        ftruncate($fh, 0);
+        rewind($fh);
+        fwrite($fh, "$minute:$count");
+    }
+    flock($fh, LOCK_UN);
+    fclose($fh);
+    return $ok;
+}
 
 /** Vytiahne JSON z odpovede modelu a overí, že má všetky 4 postavy s textom a outfitom. */
 function parse_commentaries(string $text): ?array
