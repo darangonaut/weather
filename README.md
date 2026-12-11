@@ -54,6 +54,12 @@ Bez kľúča `GEMINI_API_KEY` komentár vráti chybu, zvyšok stránky funguje.
 ./deploy.sh   # HOST a KEY z .deploy.env
 ```
 
+`deploy.sh` skopíruje `web/` do dočasného priečinka a `bin/build.mjs` tam každému odkazu
+na asset (v `index.html`, `app.css`, `app.js` a v zozname a názve cache v `sw.js`) dá
+`?v=<prvých 8 znakov sha256 obsahu>`. Ručné `?v=` v `web/` netreba zvyšovať. Potom nahrá
+nginx vhost (`nginx -t` + reload, pri chybe vráti pôvodný) a na konci overí, že stránka
+vracia 200, `/api/commentary` z cudzieho pôvodu 403 a že sú tam bezpečnostné hlavičky.
+
 Na serveri:
 
 - `/var/www/weather/site` je statika (nginx root).
