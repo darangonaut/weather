@@ -71,14 +71,15 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL/api/commentary" \
 [ "$code" = 403 ] || { echo "/api/commentary z cudzieho pôvodu vrátil $code (čakám 403)"; exit 1; }
 
 # Nasadené index.html odkazuje na assety s hashom; tie existujú a všade sú bezpečnostné hlavičky.
-css=$(curl -s "$URL/" | grep -o '/app\.css?v=[0-9a-f]\{8\}' | head -1)
+index=$(curl -s "$URL/")
+css=$(grep -o '/app\.css?v=[0-9a-f]\{8\}' <<<"$index" | sed -n 1p || true)
 [ -n "$css" ] || { echo "index.html nemá app.css s hashom"; exit 1; }
 for path in / "$css" /sw.js; do
     headers=$(curl -sS -D - -o /dev/null "$URL$path")
-    code=$(printf '%s' "$headers" | head -1 | awk '{print $2}')
+    code=$(awk 'NR==1{print $2}' <<<"$headers")
     [ "$code" = 200 ] || { echo "$path vrátil $code"; exit 1; }
     for h in Strict-Transport-Security Content-Security-Policy X-Content-Type-Options X-Frame-Options Referrer-Policy; do
-        printf '%s' "$headers" | grep -qi "^$h:" || { echo "$path: chýba hlavička $h"; exit 1; }
+        grep -qi "^$h:" <<<"$headers" || { echo "$path: chýba hlavička $h"; exit 1; }
     done
 done
 echo "✓ $URL (index 200, cudzí pôvod 403, bezpečnostné hlavičky, $css)"
