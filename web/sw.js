@@ -1,8 +1,8 @@
 // Weather AI service worker: appka funguje offline (posledné počasie je v localStorage).
 // Pri aktivácii zmaže všetky staré cache vrátane tých z pôvodnej Next.js/Workbox verzie.
-const CACHE = 'weather-v1';
+const CACHE = 'weather-v2';
 const CORE = [
-  '/', '/app.css?v=1', '/app.js?v=1', '/i18n.js?v=1', '/manifest.webmanifest', '/icon.svg', '/icon-192x192.png',
+  '/', '/app.css?v=1', '/app.js?v=2', '/i18n.js?v=1', '/manifest.webmanifest', '/icon.svg', '/icon-192x192.png',
   '/fonts/bricolage-latin.woff2', '/fonts/bricolage-latin-ext.woff2', '/fonts/hanken-latin.woff2', '/fonts/hanken-latin-ext.woff2',
 ];
 
@@ -27,7 +27,11 @@ self.addEventListener('fetch', (e) => {
   if (req.mode === 'navigate') {
     e.respondWith(
       fetch(req)
-        .then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put('/', copy)); return r; })
+        .then((r) => {
+          // Len úspešnú odpoveď — inak by 502/503 počas výpadku prepísala offline kópiu stránky.
+          if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put('/', copy)); }
+          return r;
+        })
         .catch(() => caches.match('/')),
     );
     return;

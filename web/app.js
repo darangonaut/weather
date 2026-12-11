@@ -527,7 +527,7 @@ $('.place-form').addEventListener('submit', async (e) => {
     if (!res.length) { msg.textContent = t().not_found; msg.hidden = false; list.innerHTML = ''; return; }
     list.innerHTML = res.map((r) => {
       const sub = [r.admin1, r.country].filter(Boolean).join(', ');
-      const data = JSON.stringify({ lat: r.latitude, lon: r.longitude, name: r.name, gps: false }).replaceAll('"', '&quot;');
+      const data = esc(JSON.stringify({ lat: r.latitude, lon: r.longitude, name: r.name, gps: false }));
       return `<li><button type="button" data-result="${data}">${esc(r.name)}<small>${esc(sub)}</small></button></li>`;
     }).join('');
   } catch {

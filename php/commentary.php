@@ -18,8 +18,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 
 // Volať smie len naša stránka. Bez tejto kontroly by hocijaká cudzia stránka
 // mohla nechať prehliadače svojich návštevníkov míňať náš Gemini kredit.
+// Lokálny dev server (bin/dev-router.php) beží na http://127.0.0.1:8791 — ten pustíme tiež.
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-if ($origin !== 'https://weather.markuska.cz'
+$devOrigin = PHP_SAPI === 'cli-server' && $origin === 'http://' . ($_SERVER['HTTP_HOST'] ?? '');
+if (($origin !== 'https://weather.markuska.cz' && !$devOrigin)
     || !str_starts_with(strtolower($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json')) {
     fail(403, 'Nepovolený pôvod požiadavky');
 }
