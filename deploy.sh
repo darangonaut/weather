@@ -2,7 +2,7 @@
 # Nasadenie weather.markuska.cz. web/ je statika bez frameworku, php/ je endpoint pre Gemini.
 #   web/ → bin/build.mjs (odkazy na assety dostanú ?v=<hash obsahu>) → /var/www/weather/site
 #   php/ → /var/www/weather/api    (php-fpm pool „weather“, /api/commentary)
-#   deploy/nginx-weather.markuska.cz.conf → /etc/nginx/sites-available/ (nginx -t + reload)
+#   deploy/nginx-weather.markuska.cz.conf → /etc/nginx/sites-available/ (deploy/install-vhost.sh: nginx -t + reload, inak rollback)
 # Server a kľúč berie z .deploy.env (nie je v gite), napr.:
 #   HOST=user@server
 #   KEY=~/.ssh/kluc
@@ -39,27 +39,8 @@ echo "→ nasadenie do $BASE"
 "
 
 echo "→ nginx vhost"
-"${SSH[@]}" "set -e
-  AVAIL=/etc/nginx/sites-available/$DOMAIN
-  sudo test -f /etc/letsencrypt/live/$DOMAIN/fullchain.pem || { echo 'Chýba certifikát /etc/letsencrypt/live/$DOMAIN — vhost nemením'; exit 1; }
-  if sudo cmp -s /tmp/weather-nginx.conf \$AVAIL; then
-    echo '   bez zmeny'
-  else
-    sudo diff -u \$AVAIL /tmp/weather-nginx.conf || true
-    sudo rm -f /tmp/weather-nginx.conf.bak
-    sudo cp -p \$AVAIL /tmp/weather-nginx.conf.bak 2>/dev/null || true
-    sudo install -o root -g root -m 644 /tmp/weather-nginx.conf \$AVAIL
-    sudo ln -sf \$AVAIL /etc/nginx/sites-enabled/$DOMAIN
-    if ! sudo nginx -t; then
-      echo 'nginx -t zlyhal — vraciam pôvodný vhost'
-      [ -f /tmp/weather-nginx.conf.bak ] && sudo install -o root -g root -m 644 /tmp/weather-nginx.conf.bak \$AVAIL
-      exit 1
-    fi
-    sudo systemctl reload nginx
-    sudo rm -f /tmp/weather-nginx.conf.bak
-  fi
-  rm -f /tmp/weather-nginx.conf
-"
+# Pri zlyhaní nginx -t skript vráti pôvodný stav, aj keď vhost predtým neexistoval.
+"${SSH[@]}" "sudo bash -s -- $DOMAIN /tmp/weather-nginx.conf; rc=\$?; rm -f /tmp/weather-nginx.conf; exit \$rc" < deploy/install-vhost.sh
 
 echo "→ smoke test"
 code=$(curl -s -o /dev/null -w '%{http_code}' "$URL/")
